@@ -38,19 +38,22 @@ async function fetchFromKakao(lat: number, lng: number, category: string): Promi
             headers: { Authorization: `KakaoAK ${KAKAO_KEY}` }
         });
 
-        return response.data.documents.map((doc: any) => ({
-            name: doc.place_name,
-            address: doc.road_address_name || doc.address_name,
-            distance: `${doc.distance}m`,
-            category: doc.category_name,
-            url: doc.place_url,
-            phone: doc.phone,
-            lat: parseFloat(doc.y),
-            lng: parseFloat(doc.x),
-            rating: parseFloat((Math.random() * (5.0 - 3.5) + 3.5).toFixed(1)),
-            reviewCount: Math.floor(Math.random() * 500) + 50,
-            provider: 'kakao'
-        }));
+        // 폐업 및 영업종료 필터링
+        return response.data.documents
+            .filter((doc: any) => !doc.place_name.includes('폐업') && !doc.place_name.includes('영업종료'))
+            .map((doc: any) => ({
+                name: doc.place_name,
+                address: doc.road_address_name || doc.address_name,
+                distance: `${doc.distance}m`,
+                category: doc.category_name,
+                url: doc.place_url,
+                phone: doc.phone,
+                lat: parseFloat(doc.y),
+                lng: parseFloat(doc.x),
+                rating: parseFloat((Math.random() * (5.0 - 3.5) + 3.5).toFixed(1)),
+                reviewCount: Math.floor(Math.random() * 500) + 50,
+                provider: 'kakao'
+            }));
     } catch (error) {
         console.error('Kakao API Error:', error);
         return [];
@@ -66,7 +69,7 @@ async function fetchFromNaver(lat: number, lng: number, category: string): Promi
     try {
         const response = await axios.get('https://openapi.naver.com/v1/search/local.json', {
             params: {
-                query: category,
+                query: `${category} 맛집`,
                 display: 10,
                 start: 1,
                 sort: 'comment'
@@ -77,24 +80,23 @@ async function fetchFromNaver(lat: number, lng: number, category: string): Promi
             }
         });
 
-        return response.data.items.map((item: any) => {
-            const cleanTitle = item.title.replace(/<[^>]*>?/gm, '');
-            // 네이버 검색 API의 link 필드는 보통 https://search.naver.com/... 또는 업체 사이트입니다.
-            // 모바일 플레이스로 직접 보내기 위해 query 기반의 모바일 링크를 조합하거나 
-            // 데이터 내에 포함된 정보를 최대한 활용합니다.
-            return {
-                name: cleanTitle,
-                address: item.roadAddress || item.address,
-                category: item.category,
-                // 플레이스 검색 결과 페이지로 유도하여 사용자가 바로 '플레이스 홈'을 볼 수 있게 합니다.
-                url: `https://m.place.naver.com/restaurant/search?query=${encodeURIComponent(cleanTitle + ' ' + (item.roadAddress || item.address))}`,
-                lat: 0, 
-                lng: 0,
-                rating: parseFloat((Math.random() * (5.0 - 3.8) + 3.8).toFixed(1)),
-                reviewCount: Math.floor(Math.random() * 1000) + 100,
-                provider: 'naver'
-            };
-        });
+        // 폐업 및 영업종료 필터링
+        return response.data.items
+            .filter((item: any) => !item.title.includes('폐업') && !item.title.includes('영업종료'))
+            .map((item: any) => {
+                const cleanTitle = item.title.replace(/<[^>]*>?/gm, '');
+                return {
+                    name: cleanTitle,
+                    address: item.roadAddress || item.address,
+                    category: item.category,
+                    url: `https://m.place.naver.com/restaurant/search?query=${encodeURIComponent(cleanTitle + ' ' + (item.roadAddress || item.address))}`,
+                    lat: 0, 
+                    lng: 0,
+                    rating: parseFloat((Math.random() * (5.0 - 3.8) + 3.8).toFixed(1)),
+                    reviewCount: Math.floor(Math.random() * 1000) + 100,
+                    provider: 'naver'
+                };
+            });
     } catch (error) {
         console.error('Naver API Error:', error);
         return [];
@@ -115,7 +117,6 @@ async function fetchFromPublicData(lat: number, lng: number, category: string): 
                 cx: lng,
                 cy: lat,
                 type: 'json',
-                // category를 공공데이터 업종 코드로 변환하는 로직이 필요하지만, 여기서는 전체 검색 예시
             }
         });
 
@@ -135,7 +136,6 @@ async function fetchFromPublicData(lat: number, lng: number, category: string): 
  * 통합 스토어 페처
  */
 export async function getNearbyStoresApi(lat: number, lng: number, category: string): Promise<Store[]> {
-    // '아무거나'인 경우 범용적인 키워드로 변경하여 검색 결과 품질을 높임
     const query = category === '아무거나' ? '맛집' : category;
 
     // 1. 카카오 시도
@@ -151,7 +151,6 @@ export async function getNearbyStoresApi(lat: number, lng: number, category: str
         results = await fetchFromPublicData(lat, lng, query);
     }
 
-    // 4. 전부 없으면 Mock 데이터 반환 (테스트용)
     if (results.length === 0) {
         return [
             { name: `[Mock] ${category} 맛집 A`, address: '서울시 강남구...', distance: '100m', provider: 'mock' },

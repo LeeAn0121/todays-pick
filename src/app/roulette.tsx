@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { View, StyleSheet, Pressable, ActivityIndicator, Dimensions, Linking, Alert, Platform } from 'react-native';
+import { View, StyleSheet, Pressable, ActivityIndicator, Dimensions, Linking, Alert, Platform, Image } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { 
@@ -37,11 +37,9 @@ export default function RecommendationScreen() {
     const [result, setResult] = useState<Store | null>(null);
     const [isFlipped, setIsFlipped] = useState(false);
     
-    // 애니메이션 값들
     const flipRotation = useSharedValue(0);
     const pulseScale = useSharedValue(1);
 
-    // 펄스 애니메이션 시작 (카드 뒷면이 공개되지 않았을 때만)
     useEffect(() => {
         if (!isFlipped) {
             pulseScale.value = withRepeat(
@@ -59,17 +57,11 @@ export default function RecommendationScreen() {
 
     const handleFlip = useCallback(() => {
         if (stores.length === 0 || isFlipped) return;
-
-        // 1. 랜덤 맛집 선정
         const randomIndex = Math.floor(Math.random() * stores.length);
         setResult(stores[randomIndex]);
-
-        // 2. 햅틱 피드백 (성공적인 터치)
         if (Platform.OS !== 'web') {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         }
-
-        // 3. 플립 애니메이션 시작 (180도 회전)
         setIsFlipped(true);
         flipRotation.value = withTiming(180, { duration: 800 });
     }, [stores, isFlipped]);
@@ -83,52 +75,43 @@ export default function RecommendationScreen() {
         }
     };
 
-    const handleExternalLink = async (appUrl: string, webUrl: string) => {
-        try {
-            // PC 환경이거나 웹 브라우저인 경우
-            if (Platform.OS === 'web') {
-                await Linking.openURL(webUrl);
-                return;
-            }
+    const openMapChooser = async (name: string, address: string) => {
+        const query = encodeURIComponent(`${name} ${address}`);
+        
+        if (Platform.OS === 'web') {
+            await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`);
+            return;
+        }
 
-            // 모바일 앱 환경: 앱 설치 여부 확인 및 앱으로 열기 시도
-            const canOpen = await Linking.canOpenURL(appUrl).catch(() => false);
-            if (canOpen) {
-                await Linking.openURL(appUrl);
-            } else {
-                await Linking.openURL(webUrl);
-            }
+        const geoUrl = Platform.select({
+            ios: `maps://0,0?q=${query}`,
+            android: `geo:0,0?q=${query}`,
+        }) || `geo:0,0?q=${query}`;
+
+        try {
+            await Linking.openURL(geoUrl);
         } catch (err) {
-            console.error('Failed to open link:', err);
-            try { await Linking.openURL(webUrl); } catch {}
+            await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`);
         }
     };
 
-    const openNaver = (name: string, address: string) => {
-        const query = encodeURIComponent(name + ' ' + address);
-        const appUrl = Platform.OS === 'ios' 
-            ? `nmap://search?query=${query}&appname=com.todayspick.app` 
-            : `nmap://search?query=${query}&appname=com.todayspick.app`;
-        
-        const webUrl = Platform.OS === 'web' 
-            ? `https://search.naver.com/search.naver?query=${query}`
-            : `https://m.place.naver.com/restaurant/search?query=${query}`;
-            
-        handleExternalLink(appUrl, webUrl);
+    const openReview = async (store: Store) => {
+        const query = encodeURIComponent(`${store.name} ${store.address}`);
+        let reviewUrl = '';
+
+        if (store.provider === 'kakao') {
+            reviewUrl = store.url || `https://m.map.kakao.com/link/search/${query}`;
+        } else {
+            reviewUrl = `https://m.place.naver.com/restaurant/search?query=${query}`;
+        }
+
+        try {
+            await Linking.openURL(reviewUrl);
+        } catch (err) {
+            console.error('Failed to open review link:', err);
+        }
     };
 
-    const openKakao = (name: string, address: string) => {
-        const query = encodeURIComponent(name + ' ' + address);
-        const appUrl = `kakaomap://search?q=${query}`;
-        
-        const webUrl = Platform.OS === 'web'
-            ? `https://map.kakao.com/?q=${query}`
-            : `https://map.kakao.com/link/search/${query}`;
-            
-        handleExternalLink(appUrl, webUrl);
-    };
-
-    // 카드 앞면 애니메이션 스타일
     const frontAnimatedStyle = useAnimatedStyle(() => {
         const rotateValue = flipRotation.value;
         return {
@@ -140,7 +123,6 @@ export default function RecommendationScreen() {
         };
     });
 
-    // 카드 뒷면 애니메이션 스타일
     const backAnimatedStyle = useAnimatedStyle(() => {
         const rotateValue = flipRotation.value;
         return {
@@ -263,19 +245,13 @@ export default function RecommendationScreen() {
                 <Animated.View style={[styles.card, styles.cardBack, backAnimatedStyle]} pointerEvents={isFlipped ? 'auto' : 'none'}>
                     {result && (
                         <View style={styles.resultContent}>
-                            <View style={styles.providerBadge}>
-                                <ThemedText style={styles.providerText}>
-                                    {result.provider === 'kakao' ? '💬 Kakao' : result.provider === 'naver' ? '🍀 Naver' : '🏢 Public'}
-                                </ThemedText>
-                            </View>
-
                             <ThemedText style={styles.resultLabel} themeColor="textSecondary">오늘의 추천 맛집!</ThemedText>
                             <ThemedText style={styles.resultName}>🎉 {result.name} 🎉</ThemedText>
                             
                             {(result.rating || result.reviewCount) && (
                                 <Pressable 
                                     style={styles.ratingContainer}
-                                    onPress={() => openNaver(result.name, result.address)}
+                                    onPress={() => openReview(result)}
                                 >
                                     <SymbolView name="star.fill" size={20} tintColor="#FFD700" />
                                     <View style={styles.ratingTextWrapper}>
@@ -296,22 +272,14 @@ export default function RecommendationScreen() {
                             </View>
 
                             <View style={styles.actionButtons}>
-                                <View style={styles.mapButtonsRow}>
-                                    <Pressable 
-                                        style={[styles.mapButtonHalf, { backgroundColor: '#FEE500' }]} 
-                                        onPress={() => openKakao(result.name, result.address)}
-                                    >
-                                        <SymbolView name="map.fill" size={14} tintColor="#000" />
-                                        <ThemedText style={[styles.mapButtonTextSmall, { color: '#000' }]}>카카오맵</ThemedText>
-                                    </Pressable>
-                                    <Pressable 
-                                        style={[styles.mapButtonHalf, { backgroundColor: '#03C75A' }]} 
-                                        onPress={() => openNaver(result.name, result.address)}
-                                    >
-                                        <SymbolView name="map.fill" size={14} tintColor="#FFF" />
-                                        <ThemedText style={[styles.mapButtonTextSmall, { color: '#FFF' }]}>네이버 지도</ThemedText>
-                                    </Pressable>
-                                </View>
+                                <Pressable 
+                                    style={styles.unifiedMapButton} 
+                                    onPress={() => openMapChooser(result.name, result.address)}
+                                >
+                                    <SymbolView name="map.fill" size={18} tintColor="#FFF" />
+                                    <ThemedText style={styles.unifiedMapButtonText}>지도 앱에서 위치 확인 (선택)</ThemedText>
+                                </Pressable>
+                                
                                 <Pressable style={styles.resetButton} onPress={resetCard}>
                                     <ThemedText style={styles.resetButtonText} themeColor="textSecondary">다시 뽑기</ThemedText>
                                 </Pressable>
@@ -400,12 +368,6 @@ const styles = StyleSheet.create({
     instructionText: { fontSize: 18, color: '#FFF', fontWeight: '800', textAlign: 'center', lineHeight: 26 },
 
     resultContent: { flex: 1, alignItems: 'center', justifyContent: 'space-between' },
-    providerBadge: {
-        paddingVertical: 4, paddingHorizontal: 12, borderRadius: 20, 
-        backgroundColor: '#F8F9FA', borderWidth: 1, borderColor: '#E9ECEF',
-        alignSelf: 'flex-end',
-    },
-    providerText: { fontSize: 11, fontWeight: '700', color: '#868E96' },
     resultLabel: { fontSize: 14, fontWeight: '600', marginTop: 10 },
     resultName: { fontSize: 24, fontWeight: '900', color: '#FF9F43', textAlign: 'center', marginVertical: 10 },
     
@@ -430,13 +392,22 @@ const styles = StyleSheet.create({
     distanceText: { fontSize: 13, fontWeight: '800', color: '#54A0FF' },
 
     actionButtons: { width: '100%', alignItems: 'center', gap: 10, marginBottom: 5 },
-    mapButtonsRow: { flexDirection: 'row', gap: 8, width: '100%' },
-    mapButtonHalf: { 
-        flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-        paddingVertical: 12, borderRadius: 14, gap: 6,
-        shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 4, elevation: 3
+    unifiedMapButton: { 
+        width: '100%', 
+        flexDirection: 'row', 
+        alignItems: 'center', 
+        justifyContent: 'center',
+        backgroundColor: '#4dabf7', 
+        paddingVertical: 16, 
+        borderRadius: 16, 
+        gap: 10,
+        shadowColor: '#000', 
+        shadowOffset: { width: 0, height: 4 }, 
+        shadowOpacity: 0.2, 
+        shadowRadius: 8, 
+        elevation: 5
     },
-    mapButtonTextSmall: { fontWeight: '800', fontSize: 13 },
+    unifiedMapButtonText: { fontWeight: '900', fontSize: 16, color: '#FFF' },
     resetButton: { padding: 8 },
     resetButtonText: { fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' }
 });

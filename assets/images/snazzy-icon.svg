@@ -1,0 +1,29 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- 배경: 쌈뽕한 프리미엄 그라데이션 -->
+  <rect width="1024" height="1024" rx="220" fill="url(#paint0_linear)"/>
+  
+  <!-- 신비로운 빛 효과 -->
+  <circle cx="512" cy="512" r="400" fill="url(#paint1_radial)" opacity="0.6"/>
+  
+  <!-- 메인 카드 형상 -->
+  <rect x="262" y="212" width="500" height="600" rx="60" fill="white" fill-opacity="0.15" stroke="white" stroke-width="20"/>
+  
+  <!-- 중앙의 "?" 심볼 (강렬한 화이트) -->
+  <path d="M512 680V670M512 600C512 600 580 570 580 500C580 430 520 400 480 400C440 400 400 430 400 480" stroke="white" stroke-width="80" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="512" cy="750" r="40" fill="white"/>
+
+  <!-- 반짝이는 별 효과 (쌈뽕함 추가) -->
+  <path d="M800 250L815 310L875 325L815 340L800 400L785 340L725 325L785 310L800 250Z" fill="#FFD700"/>
+  <path d="M200 750L210 790L250 800L210 810L200 850L190 810L150 800L190 790L200 750Z" fill="white"/>
+
+  <defs>
+    <linearGradient id="paint0_linear" x1="0" y1="0" x2="1024" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF9F43"/>
+      <stop offset="1" stop-color="#EE5A24"/>
+    </linearGradient>
+    <radialGradient id="paint1_radial" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 512) rotate(90) scale(400)">
+      <stop offset="0" stop-color="white" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+</svg>
