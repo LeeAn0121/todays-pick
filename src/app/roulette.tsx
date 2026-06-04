@@ -25,23 +25,29 @@ import { Store } from '../services/api-service';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_WIDTH = SCREEN_WIDTH * 0.85;
-const CARD_HEIGHT = CARD_WIDTH * 1.55;
+const CARD_HEIGHT = CARD_WIDTH * 1.35;
 
 export default function RecommendationScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const theme = useTheme();
-    const { category, color } = useLocalSearchParams<{ category: string, color: string }>();
-    const { stores, loading, error, requestPermissionAgain } = useNearbyStores(category || '음식점');
+    const { category, color, distance } = useLocalSearchParams<{ 
+        category: string, 
+        color: string,
+        distance: string
+    }>();
+    
+    const { stores, loading, error, requestPermissionAgain } = useNearbyStores(
+        category || '음식점', 
+        distance
+    );
 
     const [result, setResult] = useState<Store | null>(null);
     const [isFlipped, setIsFlipped] = useState(false);
     
-    // 애니메이션 값들
     const flipRotation = useSharedValue(0);
     const pulseScale = useSharedValue(1);
 
-    // 펄스 애니메이션 시작
     useEffect(() => {
         if (!isFlipped) {
             pulseScale.value = withRepeat(
@@ -70,8 +76,6 @@ export default function RecommendationScreen() {
 
     const refreshResult = useCallback(() => {
         if (stores.length === 0) return;
-
-        // 1. 현재와 다른 새로운 맛집 선정 (결과가 2개 이상일 때)
         let nextIndex;
         if (stores.length > 1) {
             do {
@@ -80,10 +84,7 @@ export default function RecommendationScreen() {
         } else {
             nextIndex = 0;
         }
-        
         setResult(stores[nextIndex]);
-
-        // 2. 햅틱 피드백 (정보 갱신 알림)
         if (Platform.OS !== 'web') {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
         }
@@ -100,7 +101,12 @@ export default function RecommendationScreen() {
             android: `geo:0,0?q=${query}`,
         }) || `geo:0,0?q=${query}`;
         try {
-            await Linking.openURL(geoUrl);
+            const canOpen = await Linking.canOpenURL(geoUrl).catch(() => false);
+            if (canOpen) {
+                await Linking.openURL(geoUrl);
+            } else {
+                await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`);
+            }
         } catch (err) {
             await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`);
         }
@@ -204,7 +210,9 @@ export default function RecommendationScreen() {
             <BackButton />
 
             <Animated.View entering={FadeIn.delay(300)} style={{ marginTop: insets.top + Spacing.six }}>
-                <ThemedText type="subtitle" style={styles.title}>{category} 뽑기</ThemedText>
+                <ThemedText type="subtitle" style={styles.title}>
+                    {category} 뽑기
+                </ThemedText>
             </Animated.View>
 
             <View style={styles.cardContainer}>
@@ -241,33 +249,9 @@ export default function RecommendationScreen() {
 
                             <ThemedText style={styles.resultName} numberOfLines={1}>🎉 {result.name} 🎉</ThemedText>
                             
-                            {/* 관련 이미지 갤러리 */}
-                            <View style={styles.galleryWrapper}>
-                                <NativeScrollView 
-                                    horizontal 
-                                    showsHorizontalScrollIndicator={false}
-                                    contentContainerStyle={styles.galleryContent}
-                                >
-                                    {result.images && result.images.length > 0 ? (
-                                        result.images.map((img, idx) => (
-                                            <Image 
-                                                key={idx} 
-                                                source={{ uri: img }} 
-                                                style={styles.galleryImage} 
-                                                resizeMode="cover"
-                                            />
-                                        ))
-                                    ) : (
-                                        <View style={[styles.galleryImage, styles.imagePlaceholder]}>
-                                            <ThemedText style={styles.placeholderText}>사진 정보 없음</ThemedText>
-                                        </View>
-                                    )}
-                                </NativeScrollView>
-                            </View>
-
                             <View style={styles.detailsBox}>
                                 <View style={styles.ratingRow}>
-                                    <SymbolView name="star.fill" size={16} tintColor="#FFD700" />
+                                    <SymbolView name="star.fill" size={20} tintColor="#FFD700" />
                                     <ThemedText style={styles.ratingText}>
                                         {result.rating ? result.rating : '평점 없음'}
                                     </ThemedText>
@@ -277,9 +261,8 @@ export default function RecommendationScreen() {
                                         </ThemedText>
                                     )}
                                 </View>
-                                
                                 <View style={styles.hoursRow}>
-                                    <SymbolView name="clock.fill" size={14} tintColor="#868E96" />
+                                    <SymbolView name="clock.fill" size={16} tintColor="#868E96" />
                                     <ThemedText style={styles.hoursText} themeColor="textSecondary">
                                         {result.businessHours || '영업시간 정보 없음'}
                                     </ThemedText>
@@ -299,7 +282,6 @@ export default function RecommendationScreen() {
                                     <SymbolView name="map.fill" size={18} tintColor="#FFF" />
                                     <ThemedText style={styles.unifiedMapButtonText}>지도 앱에서 위치 확인 (선택)</ThemedText>
                                 </Pressable>
-                                
                                 <Pressable style={styles.resetButton} onPress={refreshResult}>
                                     <ThemedText style={styles.resetButtonText} themeColor="textSecondary">다시 뽑기</ThemedText>
                                 </Pressable>
@@ -332,7 +314,7 @@ const styles = StyleSheet.create({
     cardContainer: { width: CARD_WIDTH, height: CARD_HEIGHT, alignItems: 'center', justifyContent: 'center', marginTop: 10 },
     card: { position: 'absolute', width: '100%', height: '100%', borderRadius: 40, backfaceVisibility: 'hidden', shadowColor: '#000', shadowOffset: { width: 0, height: 15 }, shadowOpacity: 0.15, shadowRadius: 30, elevation: 20 },
     cardFront: { justifyContent: 'center', alignItems: 'center', padding: 40, borderWidth: 8, borderColor: 'rgba(255,255,255,0.3)' },
-    cardBack: { backgroundColor: '#FFF', padding: 16, borderWidth: 1, borderColor: '#E9ECEF' },
+    cardBack: { backgroundColor: '#FFF', padding: 24, borderWidth: 1, borderColor: '#E9ECEF' },
     pressable: { width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center' },
     mysteryCircle: { width: 100, height: 100, borderRadius: 50, backgroundColor: 'rgba(255,255,255,0.2)', justifyContent: 'center', alignItems: 'center', marginBottom: 30 },
     mysteryIcon: { fontSize: 60, color: '#FFF', fontWeight: '900' },
@@ -342,22 +324,17 @@ const styles = StyleSheet.create({
     statusBadge: { paddingVertical: 4, paddingHorizontal: 12, borderRadius: 12, marginBottom: 8 },
     statusText: { fontSize: 11, fontWeight: '800' },
     resultLabel: { fontSize: 13, fontWeight: '600' },
-    resultName: { fontSize: 20, fontWeight: '900', color: '#FF9F43', textAlign: 'center', marginVertical: 6 },
-    galleryWrapper: { width: '100%', height: 110, marginVertical: 8 },
-    galleryContent: { paddingHorizontal: 4, gap: 10 },
-    galleryImage: { width: 150, height: 110, borderRadius: 16, backgroundColor: '#F8F9FA', borderWidth: 1, borderColor: '#E9ECEF' },
-    imagePlaceholder: { justifyContent: 'center', alignItems: 'center', width: CARD_WIDTH - 32 },
-    placeholderText: { fontSize: 12, color: '#ADB5BD', fontWeight: '600' },
-    detailsBox: { alignItems: 'center', gap: 4 },
-    ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-    ratingText: { fontSize: 16, fontWeight: '900', color: '#495057' },
-    reviewText: { fontSize: 13, fontWeight: '500' },
+    resultName: { fontSize: 24, fontWeight: '900', color: '#FF9F43', textAlign: 'center', marginVertical: 10 },
+    detailsBox: { alignItems: 'center', gap: 10, width: '100%' },
+    ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    ratingText: { fontSize: 20, fontWeight: '900', color: '#495057' },
+    reviewText: { fontSize: 14, fontWeight: '500' },
     hoursRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    hoursText: { fontSize: 12, fontWeight: '600' },
-    infoBox: { width: '100%', alignItems: 'center', gap: 2 },
-    addressText: { fontSize: 12, textAlign: 'center', lineHeight: 16, paddingHorizontal: 5 },
-    distanceText: { fontSize: 13, fontWeight: '800', color: '#54A0FF' },
-    actionButtons: { width: '100%', alignItems: 'center', gap: 8, marginBottom: 5 },
+    hoursText: { fontSize: 14, fontWeight: '600' },
+    infoBox: { width: '100%', alignItems: 'center', gap: 6 },
+    addressText: { fontSize: 14, textAlign: 'center', lineHeight: 20, paddingHorizontal: 10 },
+    distanceText: { fontSize: 15, fontWeight: '800', color: '#54A0FF' },
+    actionButtons: { width: '100%', alignItems: 'center', gap: 10, marginBottom: 10 },
     unifiedMapButton: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#4dabf7', paddingVertical: 16, borderRadius: 16, gap: 10, elevation: 5 },
     unifiedMapButtonText: { fontWeight: '900', fontSize: 16, color: '#FFF' },
     resetButton: { padding: 8 },

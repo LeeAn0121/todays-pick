@@ -3,107 +3,137 @@ import { Alert, Linking, AppState, AppStateStatus, Platform } from 'react-native
 import * as Location from 'expo-location';
 import { getNearbyStoresApi, Store } from '../services/api-service';
 
-export function useNearbyStores(category: string) {
+export function useNearbyStores(category: string, distance: string = '1000') {
     const [stores, setStores] = useState<Store[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<'permission' | 'fetch' | 'services' | null>(null);
+    const [currentLocation, setCurrentLocation] = useState<{ latitude: number, longitude: number } | null>(null);
     const isMounted = useRef(true);
+    const watcherSubscription = useRef<Location.LocationSubscription | null>(null);
 
-    const checkAndFetchStores = useCallback(async (forceRequest = false) => {
-        if (!isMounted.current) return;
-
+    const fetchStores = useCallback(async (lat: number, lng: number) => {
         try {
-            setLoading(true);
-            setError(null);
+            // 위치 기반 지역명 가져오기 (정확도 향상용)
+            const reverseGeo = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
+            const region = reverseGeo[0]?.district || reverseGeo[0]?.city || '';
 
-            // 1. 권한 상태 조회
-            const { status: existingStatus } = await Location.getForegroundPermissionsAsync();
+            // API 호출
+            const data = await getNearbyStoresApi(lat, lng, category, parseInt(distance), '', region);
+            
+            // 거리 계산 및 가공
+            const processedData = data.map(store => {
+                if (store.lat && store.lng && store.lat !== 0) {
+                    const dist = calculateDistance(lat, lng, store.lat, store.lng);
+                    return { ...store, distance: formatDistance(dist) };
+                }
+                return store;
+            });
 
-            let finalStatus = existingStatus;
-
-            // 2. 권한이 미결정(undetermined)이거나 강제 요청인 경우
-            if (existingStatus === 'undetermined' || forceRequest) {
-                const { status: requestedStatus } = await Location.requestForegroundPermissionsAsync();
-                finalStatus = requestedStatus;
-            }
-
-            if (finalStatus !== 'granted') {
-                setError('permission');
-                setLoading(false);
-                return;
-            }
-
-            // 3. GPS 활성화 확인 (권한 획득 후 확인)
-            const isServicesEnabled = await Location.hasServicesEnabledAsync().catch(() => true);
-            if (!isServicesEnabled) {
-                setError('services');
-                setLoading(false);
-                return;
-            }
-
-            // 4. 위치 정보 가져오기 (타임아웃 설정)
-            const location = await Promise.race([
-                Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-                new Promise<null>((_, reject) => setTimeout(() => reject(new Error('timeout')), 10000))
-            ]);
-
-            if (!location) throw new Error('Failed to get location');
-
-            const { latitude, longitude } = location.coords;
-
-            // 5. API 호출
-            const data = await getNearbyStoresApi(latitude, longitude, category);
-            setStores(data);
+            if (isMounted.current) setStores(processedData);
         } catch (err) {
-            console.error('Location Error:', err);
-            setError('fetch');
+            console.error('Fetch Stores Error:', err);
+            if (isMounted.current) setError('fetch');
         } finally {
             if (isMounted.current) setLoading(false);
         }
-    }, [category]);
+    }, [category, distance]);
 
     useEffect(() => {
         isMounted.current = true;
 
-        // 최초 실행: 권한이 이미 있다면 바로 가져오고, 없으면 권한 요청 UI를 띄우기 위해 loading 종료
-        Location.getForegroundPermissionsAsync().then(({ status }) => {
-            if (status === 'granted') {
-                checkAndFetchStores();
-            } else {
-                setError('permission');
+        const startWatching = async () => {
+            try {
+                const { status } = await Location.getForegroundPermissionsAsync();
+                if (status !== 'granted') {
+                    // 미결정 상태면 한번 물어봄
+                    if (status === 'undetermined') {
+                        const { status: newStatus } = await Location.requestForegroundPermissionsAsync();
+                        if (newStatus !== 'granted') {
+                            setError('permission');
+                            setLoading(false);
+                            return;
+                        }
+                    } else {
+                        setError('permission');
+                        setLoading(false);
+                        return;
+                    }
+                }
+
+                // GPS 활성화 확인
+                const isServicesEnabled = await Location.hasServicesEnabledAsync().catch(() => true);
+                if (!isServicesEnabled) {
+                    setError('services');
+                    setLoading(false);
+                    return;
+                }
+
+                // 실시간 위치 추적 시작 (주기적 업데이트)
+                watcherSubscription.current = await Location.watchPositionAsync(
+                    {
+                        accuracy: Location.Accuracy.Balanced,
+                        timeInterval: 10000, // 10초마다 체크
+                        distanceInterval: 50, // 50미터 이동 시 업데이트
+                    },
+                    (location) => {
+                        const { latitude, longitude } = location.coords;
+                        setCurrentLocation({ latitude, longitude });
+                        fetchStores(latitude, longitude);
+                    }
+                );
+            } catch (err) {
+                console.error('Watch Location Error:', err);
+                setError('fetch');
                 setLoading(false);
             }
-        });
+        };
 
-        const subscription = AppState.addEventListener('change', (nextAppState: AppStateStatus) => {
-            if (nextAppState === 'active' && (error === 'permission' || error === 'services')) {
-                checkAndFetchStores();
-            }
-        });
+        startWatching();
 
         return () => {
             isMounted.current = false;
-            subscription.remove();
+            if (watcherSubscription.current) {
+                watcherSubscription.current.remove();
+            }
         };
-    }, [error, checkAndFetchStores]);
+    }, [fetchStores]);
 
     const requestPermissionAgain = async () => {
         const { status, canAskAgain } = await Location.getForegroundPermissionsAsync();
-
+        
         if (status === 'denied' && !canAskAgain && Platform.OS !== 'web') {
             Alert.alert(
                 '위치 권한 필요',
-                '설정에서 위치 권한을 직접 허용해 주셔야 주변 맛집을 찾을 수 있습니다.',
+                '설정에서 위치 권한을 허용해야 실시간으로 맛집을 찾을 수 있습니다.',
                 [
                     { text: '취소', style: 'cancel' },
                     { text: '설정으로 이동', onPress: () => Linking.openSettings() }
                 ]
             );
         } else {
-            // 시스템 팝업을 다시 시도하거나 웹의 경우 브라우저 팝업 유도
-            await checkAndFetchStores(true);
+            const { status: newStatus } = await Location.requestForegroundPermissionsAsync();
+            if (newStatus === 'granted') {
+                // watchPosition이 자동으로 트리거되거나 수동 시작 필요할 수 있음
+            }
         }
     };
 
-    return { stores, loading, error, retry: () => checkAndFetchStores(true), requestPermissionAgain };
+    return { stores, loading, error, requestPermissionAgain, currentLocation };
+}
+
+// 하버사인 공식 (Haversine Formula): 위경도 기반 거리 계산 (미터 단위)
+function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number) {
+    const R = 6371e3; // 지구 반경 (m)
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+              Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+}
+
+function formatDistance(meters: number) {
+    if (meters < 1000) return `${Math.round(meters)}m`;
+    return `${(meters / 1000).toFixed(1)}km`;
 }

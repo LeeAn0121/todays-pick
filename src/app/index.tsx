@@ -1,10 +1,12 @@
-import { View, Pressable, StyleSheet, ScrollView } from 'react-native';
+import { useState } from 'react';
+import { View, Pressable, StyleSheet, ScrollView, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 const CATEGORIES = [
     { id: '한식', icon: '🍚', color: '#FF9F43' },
@@ -15,12 +17,30 @@ const CATEGORIES = [
     { id: '아무거나', icon: '🎲', color: '#1B1464' },
 ];
 
+const DISTANCES = [
+    { label: '100m', value: 100 },
+    { label: '300m', value: 300 },
+    { label: '500m', value: 500 },
+    { label: '1km', value: 1000 },
+    { label: '2km', value: 2000 },
+];
+
 export default function MainScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
+    const theme = useTheme();
+
+    const [selectedDistance, setSelectedDistance] = useState(1000); // 기본 1km
 
     const handleSelect = (category: string, color: string) => {
-        router.push({ pathname: '/roulette', params: { category, color } });
+        router.push({ 
+            pathname: '/roulette', 
+            params: { 
+                category, 
+                color,
+                distance: selectedDistance.toString()
+            } 
+        });
     };
 
     return (
@@ -28,14 +48,40 @@ export default function MainScreen() {
             <ScrollView 
                 contentContainerStyle={[
                     styles.scrollContent, 
-                    { paddingTop: insets.top + Spacing.six, paddingBottom: insets.bottom + Spacing.four }
+                    { paddingTop: insets.top + Spacing.four, paddingBottom: insets.bottom + Spacing.four }
                 ]}
                 showsVerticalScrollIndicator={false}
             >
                 <Animated.View entering={FadeInDown.duration(800).springify()}>
                     <ThemedText type="title" style={styles.title}>오늘 뭐 먹지? 🤔</ThemedText>
+                    
+                    {/* 거리 필터 섹션 */}
+                    <ThemedText style={styles.filterLabel} themeColor="textSecondary">내 주변 반경 설정</ThemedText>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.distanceContainer}>
+                        {DISTANCES.map((dist) => (
+                            <Pressable
+                                key={dist.value}
+                                onPress={() => setSelectedDistance(dist.value)}
+                                style={[
+                                    styles.distanceChip,
+                                    { 
+                                        backgroundColor: selectedDistance === dist.value ? theme.text : theme.backgroundElement,
+                                        borderColor: theme.border
+                                    }
+                                ]}
+                            >
+                                <ThemedText style={[
+                                    styles.distanceText,
+                                    { color: selectedDistance === dist.value ? theme.background : theme.textSecondary }
+                                ]}>
+                                    {dist.label}
+                                </ThemedText>
+                            </Pressable>
+                        ))}
+                    </ScrollView>
+
                     <ThemedText themeColor="textSecondary" style={styles.subtitle}>
-                        결정 장애를 해결해 드리는{'\n'}오늘의 픽! 카테고리를 골라보세요.
+                        원하는 카테고리를 선택하여 추천을 받아보세요.
                     </ThemedText>
                 </Animated.View>
 
@@ -69,8 +115,17 @@ export default function MainScreen() {
 const styles = StyleSheet.create({
     container: { flex: 1 },
     scrollContent: { paddingHorizontal: 24 },
-    title: { marginBottom: 12, fontSize: 40 },
-    subtitle: { fontSize: 18, marginBottom: 40, lineHeight: 26 },
+    title: { marginBottom: 20, fontSize: 32, fontWeight: '900' },
+    
+    filterLabel: { fontSize: 14, fontWeight: '700', marginBottom: 12, marginLeft: 4 },
+    distanceContainer: { flexDirection: 'row', marginBottom: 30 },
+    distanceChip: {
+        paddingHorizontal: 20, paddingVertical: 10, borderRadius: 14,
+        marginRight: 8, borderWidth: 1,
+    },
+    distanceText: { fontSize: 14, fontWeight: '800' },
+
+    subtitle: { fontSize: 16, marginBottom: 20, fontWeight: '600' },
     grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
     cardWrapper: { width: '47%', marginBottom: 16 },
     card: {
